@@ -6,9 +6,9 @@ class Conexion {
   // 🌐 GENERADOR DE URL BASE
   static String get baseUrl {
     if (puerto.isEmpty) {
-      return "http://$ip/app_despacho/viajes_server/php/01_mapeo";
+      return "http://$ip/despacho_server/php/01_mapeo";
     } else {
-      return "http://$ip:$puerto/app_despacho/viajes_server/php/01_mapeo";
+      return "http://$ip:$puerto/despacho_server/php/01_mapeo";
     }
   }
 
@@ -35,5 +35,5 @@ class Conexion {
   // ==========================================
   // Apunta a la carpeta real donde guardaste historial.php
   static String get historialChat =>
-      "http://$ip/app_despacho/viajes_server/php/00_administracion/chat/historial.php";
+      "http://$ip/despacho_server/php/00_administracion/chat/historial.php";
 }
