@@ -1,0 +1,37 @@
+* Para iniciar app nueva:
+
+conectar el celu 
+
+* Para grabar en el celu:
+        por terminal: flutter clean
+                      flutter run
+
+complitar la app para todos los telefonos.
+flutter build apk --release
+
+
+para trabajar en local.
+
+ir a estos archivos y cambiar la ip del servidor por la ip local.
+
+login.dart
+2 lineas
+
+rast_gps.dart
+2 lineas
++
+3 lineas
+
+finalizar_viaje.dart
+1 linea
+
+viaje_en_curso.dart
+1 linea
+
+sync_service.dart
+1 linea
+
+viaje_service.dart
+1 linea
+
+
