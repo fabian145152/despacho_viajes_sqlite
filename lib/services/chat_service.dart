@@ -1,7 +1,7 @@
-import 'dart:convert';
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:http/http.dart' as http;
 import 'package:audioplayers/audioplayers.dart';
 import '../conexion.dart';
 
@@ -10,105 +10,89 @@ class ChatService {
   factory ChatService() => _instance;
   ChatService._internal();
 
-  WebSocketChannel? _channel;
+  Timer? _pollTimer;
   AudioPlayer? _audioPlayer;
 
   bool _isRunning = false;
   int _miId = 0;
-  Timer? _pingTimer;
-
+  int _otroId = 0;
   bool _enPantallaDeChat = false;
 
-  void iniciar(int miId) {
+  int _ultimoId = 0;
+  final Set<int> _idsNotificados = {};
+
+  void Function(Map<String, dynamic>)? onMensajeNuevo;
+
+  void iniciar(int miId, int otroId) {
     if (_isRunning) return;
     _miId = miId;
+    _otroId = otroId;
     _isRunning = true;
 
-    _audioPlayer = AudioPlayer();
+    _audioPlayer ??= AudioPlayer();
 
-    if (kDebugMode) print('🚀 ChatService iniciando para móvil: $_miId');
-    _conectar();
+    if (kDebugMode) print('🚀 ChatService iniciado (polling): $miId -> $otroId');
+
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      _consultarMensajesNuevos();
+    });
   }
 
   void detener() {
     _isRunning = false;
-    _pingTimer?.cancel();
-    _channel?.sink.close();
-    _channel = null;
+    _pollTimer?.cancel();
+    _pollTimer = null;
     _audioPlayer?.dispose();
     _audioPlayer = null;
+    _idsNotificados.clear();
+    _ultimoId = 0;
   }
 
-  // 🔥 Métodos que usa el chat_screen.dart
   void entrarAlChat() => _enPantallaDeChat = true;
   void salirDelChat() => _enPantallaDeChat = false;
 
-  void _conectar() {
-    try {
-      _channel = WebSocketChannel.connect(Uri.parse(Conexion.urlWebSocket));
-
-      _channel!.sink
-          .add(jsonEncode({"accion": "identificarse", "usuario_id": _miId}));
-      if (kDebugMode)
-        print('🟢 ChatService: Identificándose con el servidor...');
-
-      _pingTimer?.cancel();
-      _pingTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-        if (_channel != null) {
-          _channel!.sink
-              .add(jsonEncode({"accion": "ping", "usuario_id": _miId}));
-        }
-      });
-
-      _channel!.stream.listen(
-        (message) {
-          final data = jsonDecode(message);
-          if (data['tipo'] == 'nuevo_mensaje') {
-            if (!_enPantallaDeChat) {
-              if (kDebugMode)
-                print('🔔 Mensaje en segundo plano: ${data['mensaje']}');
-              _reproducirNotificacion();
-            }
-          }
-        },
-        onError: (error) {
-          if (kDebugMode) print('❌ ChatService Error: $error');
-          _reconectar();
-        },
-        onDone: () {
-          if (kDebugMode) print('🔌 ChatService Desconectado');
-          _reconectar();
-        },
-      );
-    } catch (e) {
-      if (kDebugMode) print('❌ Error conectando ChatService: $e');
-      _reconectar();
-    }
-  }
-
-  void _reconectar() {
+  Future<void> _consultarMensajesNuevos() async {
     if (!_isRunning) return;
-    Future.delayed(const Duration(seconds: 5), () {
-      if (_isRunning) {
-        if (kDebugMode) print('🔄 Intentando reconectar ChatService...');
-        _conectar();
+    try {
+      final url = Uri.parse(
+          '${Conexion.obtenerMensajesNuevos}?mi_id=$_miId&otro_id=$_otroId&ultimo_id=$_ultimoId&marcar_leido=1');
+      final resp = await http.get(url).timeout(const Duration(seconds: 5));
+
+      if (resp.statusCode != 200) return;
+      final data = jsonDecode(resp.body);
+      if (data['ok'] != true) return;
+
+      final lista = (data['mensajes'] ?? []) as List<dynamic>;
+      for (final m in lista) {
+        final msg = Map<String, dynamic>.from(m);
+        final id = int.tryParse(msg['id'].toString()) ?? 0;
+        final emisor = int.tryParse(msg['emisor_id'].toString()) ?? 0;
+
+        if (id > _ultimoId) _ultimoId = id;
+
+        if (id > 0 && _idsNotificados.contains(id)) {
+          continue;
+        }
+        if (id > 0) _idsNotificados.add(id);
+
+        if (emisor == _otroId && !_enPantallaDeChat) {
+          await _reproducirNotificacion();
+        }
+        onMensajeNuevo?.call(msg);
       }
-    });
+    } catch (e) {
+      if (kDebugMode) print('❌ ChatService polling error: $e');
+    }
   }
 
   Future<void> _reproducirNotificacion() async {
     try {
-      if (_audioPlayer == null) {
-        _audioPlayer = AudioPlayer();
-      }
-
+      _audioPlayer ??= AudioPlayer();
       await _audioPlayer!.stop();
-      _audioPlayer = AudioPlayer();
       await _audioPlayer!.play(AssetSource('sonido/notificacion.mp3'));
-
-      if (kDebugMode) print('🔔 Notificación reproducida correctamente');
     } catch (e) {
-      if (kDebugMode) print('❌ Error al reproducir audio: $e');
+      if (kDebugMode) print('❌ Error audio: $e');
     }
   }
 }

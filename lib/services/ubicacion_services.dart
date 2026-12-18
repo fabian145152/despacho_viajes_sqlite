@@ -14,21 +14,19 @@ class UbicacionService {
   String? _deviceId;
   bool _isRunning = false;
   String? _movil;
-  String? _nombreChofer;
   String _estadoActual = 'logueado';
   int _viajeIdActual = 0;
 
   final UbicacionDAO _dao = UbicacionDAO();
   final SyncService _syncService = SyncService();
 
-  void iniciar(String movil, String nombreChofer) {
+  void iniciar(String movil) {
     if (_isRunning) {
       print('[UbicacionService] ⚠️ Ya está corriendo');
       return;
     }
 
     _movil = movil;
-    _nombreChofer = nombreChofer;
     _isRunning = true;
     _estadoActual = 'logueado';
     _viajeIdActual = 0;
@@ -39,14 +37,12 @@ class UbicacionService {
     _obtenerDeviceId();
   }
 
-  /// 🔥 Actualiza estado y/o viaje, reiniciando el timer si cambia el intervalo
   void actualizarEstado(String nuevoEstado, {int viajeId = 0}) {
     if (!_isRunning) return;
 
     bool cambio = false;
     bool cambioIntervalo = false;
 
-    // Detectar cambio de estado
     if (_estadoActual != nuevoEstado) {
       final intervaloAnterior = _getIntervaloPorEstado(_estadoActual);
       final intervaloNuevo = _getIntervaloPorEstado(nuevoEstado);
@@ -62,7 +58,6 @@ class UbicacionService {
       }
     }
 
-    // Detectar cambio de viaje_id
     if (_viajeIdActual != viajeId) {
       print('[UbicacionService] 🚕 Viaje ID: $_viajeIdActual → $viajeId');
       _viajeIdActual = viajeId;
@@ -70,45 +65,32 @@ class UbicacionService {
     }
 
     if (cambio) {
-      // Enviar ubicación inmediatamente con el nuevo estado/viaje
       _generarYGuardarUbicacion();
 
-      // Reiniciar timer solo si cambió el intervalo
       if (cambioIntervalo) {
         _reiniciarTimer();
       }
     }
   }
 
-  /// 🔥 Intervalo según estado
-  /// ┌─────────────────────────────────────┬──────────────┐
-  /// │ Estado                              │ Intervalo    │
-  /// ├─────────────────────────────────────┼──────────────┤
-  /// │ ASIGNADO, A BORDO, CERRANDO         │ 10 segundos  │
-  /// │ logueado, deslogueado, ACTIVO, INACTIVO │ 30 segundos │
-  /// └─────────────────────────────────────┴──────────────┘
   Duration _getIntervaloPorEstado(String estado) {
     switch (estado) {
-      // 🔥 Estados con viaje activo → 10s
       case 'ASIGNADO':
       case 'A BORDO':
       case 'CERRANDO':
         return const Duration(seconds: 10);
 
-      // 🔥 Estados sin viaje → 30s
       case 'logueado':
       case 'deslogueado':
       case 'ACTIVO':
       case 'INACTIVO':
         return const Duration(seconds: 30);
 
-      // Por defecto (por si llega algo raro)
       default:
         return const Duration(seconds: 30);
     }
   }
 
-  /// 🔥 Reiniciar timer con el intervalo del estado actual
   void _reiniciarTimer() {
     _timer?.cancel();
     _timer = null;
@@ -148,7 +130,6 @@ class UbicacionService {
     }
   }
 
-  /// 🔥 Iniciar timer con el intervalo del estado actual
   void _iniciarEnvioPeriodico() {
     if (_timer != null) return;
 
@@ -156,10 +137,8 @@ class UbicacionService {
     print(
         '[UbicacionService] 📍 Iniciando envío cada ${intervalo.inSeconds}s (estado: $_estadoActual)');
 
-    // Primera ubicación inmediata
     _generarYGuardarUbicacion();
 
-    // Timer periódico
     _timer = Timer.periodic(
       intervalo,
       (timer) => _generarYGuardarUbicacion(),

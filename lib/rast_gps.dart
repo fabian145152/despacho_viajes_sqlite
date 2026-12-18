@@ -12,7 +12,7 @@ import 'widgets/viaje_card.dart';
 import 'widgets/viaje_en_curso.dart';
 import 'enums/estado_chofer.dart';
 import 'services/heartbeat_service.dart';
-import 'services/chat_service.dart'; // 🔥 IMPORTAMOS EL SERVICIO DE CHAT
+import 'services/chat_service.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'conexion.dart';
 import 'chat_screen.dart';
@@ -141,8 +141,11 @@ class _BotonCoordenadasState extends State<BotonCoordenadas>
     );
 
     if (!_ubicacionService.isRunning) {
-      _ubicacionService.iniciar(widget.numeroMovil, widget.nombreChofer);
+      _ubicacionService.iniciar(widget.numeroMovil);
     }
+
+    // Asegurar que el ChatService esté activo también al entrar a esta pantalla
+    ChatService().iniciar(int.tryParse(widget.numeroMovil) ?? 0, 1);
 
     WakelockPlus.enable();
     _solicitarPermisosUbicacion();

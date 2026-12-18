@@ -1,0 +1,6 @@
+no hacer flutter clean a menos que lo pida
+no hacer flutter pub get a no ser que cargue una depandencia nueva.
+
+hacer asi:
+
+flutter run --no-pub

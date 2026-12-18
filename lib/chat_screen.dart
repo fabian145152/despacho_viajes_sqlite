@@ -1,6 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:http/http.dart' as http;
 import 'package:audioplayers/audioplayers.dart';
 import 'conexion.dart';
@@ -19,13 +19,11 @@ class ChatScreen extends StatefulWidget {
   }) : super(key: key);
 
   @override
-  // ignore: library_private_types_in_public_api
   _ChatScreenState createState() => _ChatScreenState();
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  late WebSocketChannel channel;
-  List<dynamic> mensajes = [];
+  List<Map<String, dynamic>> mensajes = [];
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final AudioPlayer _audioPlayer = AudioPlayer();
@@ -33,6 +31,8 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _conectado = false;
   String _errorConexion = "";
   bool _cargandoHistorial = true;
+  Timer? _pollTimer;
+  Set<int> _idsMostrados = {};
 
   @override
   void initState() {
@@ -44,8 +44,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     ChatService().salirDelChat();
-
-    channel.sink.close();
+    _pollTimer?.cancel();
     _controller.dispose();
     _scrollController.dispose();
     _audioPlayer.dispose();
@@ -54,16 +53,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _iniciarChat() async {
     await _cargarHistorial();
-    _conectarWebSocket();
-  }
-
-  Future<void> _reproducirNotificacion() async {
-    try {
-      await _audioPlayer.stop();
-      await _audioPlayer.play(AssetSource('sonido/notificacion.mp3'));
-    } catch (e) {
-      debugPrint('❌ Error al reproducir notificación: $e');
-    }
+    _iniciarPolling();
   }
 
   Future<void> _cargarHistorial() async {
@@ -75,12 +65,13 @@ class _ChatScreenState extends State<ChatScreen> {
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         setState(() {
-          mensajes = data;
+          mensajes = data.map((e) => Map<String, dynamic>.from(e)).toList();
+          _idsMostrados = mensajes
+              .map((m) => int.tryParse(m['id'].toString()) ?? 0)
+              .where((id) => id > 0)
+              .toSet();
         });
         _scrollToBottom();
-
-        // 🔥 Apenas carga el historial, avisamos que leímos los mensajes pendientes
-        _marcarComoLeido();
       }
     } catch (e) {
       debugPrint("❌ Error cargando historial: $e");
@@ -92,114 +83,113 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  void _conectarWebSocket() {
+  void _iniciarPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      _consultarNuevos();
+    });
+  }
+
+  Future<void> _consultarNuevos() async {
     try {
-      channel = WebSocketChannel.connect(Uri.parse(Conexion.urlWebSocket));
+      final url = Uri.parse(
+          '${Conexion.obtenerMensajesNuevos}?mi_id=${widget.miId}&otro_id=${widget.otroId}&ultimo_id=0&marcar_leido=1');
+      final resp = await http.get(url).timeout(const Duration(seconds: 5));
 
-      channel.sink.add(
-          jsonEncode({"accion": "identificarse", "usuario_id": widget.miId}));
+      if (resp.statusCode != 200) return;
+      final data = jsonDecode(resp.body);
+      if (data['ok'] != true) return;
 
-      setState(() {
-        _conectado = true;
-        _errorConexion = "";
-      });
+      final lista = (data['mensajes'] ?? []) as List<dynamic>;
+      bool hayNuevos = false;
 
-      // 🔥 NUEVO: Apenas conecta el WebSocket, avisamos que leímos el historial
-      Future.delayed(const Duration(milliseconds: 500), () {
-        _marcarComoLeido();
-      });
+      for (final m in lista) {
+        final msg = Map<String, dynamic>.from(m);
+        final id = int.tryParse(msg['id'].toString()) ?? 0;
+        if (id > 0 && _idsMostrados.contains(id)) continue;
 
-      channel.stream.listen(
-        (message) {
-          final data = jsonDecode(message);
+        if (id > 0) _idsMostrados.add(id);
+        final emisor = int.tryParse(msg['emisor_id'].toString()) ?? 0;
 
-          if (data['tipo'] == 'nuevo_mensaje') {
-            setState(() {
-              mensajes.add({
-                'emisor_id': data['emisor_id'],
-                'mensaje': data['mensaje'],
-                'leido': 0 // 🔥 Entra como no leído
-              });
-            });
+        setState(() {
+          mensajes.add(msg);
+        });
+        hayNuevos = true;
 
-            _reproducirNotificacion();
-            _scrollToBottom();
-            _marcarComoLeido(); // 🔥 Avisamos al servidor que lo leímos
-          }
+        if (emisor == widget.otroId) {
+          _reproducirNotificacion();
+        }
+      }
 
-          // 🔥 Si el otro leyó mis mensajes, actualizo los tildes a azul
-          if (data['tipo'] == 'mensaje_leido') {
-            if (data['receptor_id'].toString() == widget.otroId.toString()) {
-              setState(() {
-                for (var m in mensajes) {
-                  if (m['emisor_id'].toString() == widget.miId.toString()) {
-                    m['leido'] = 1; // Marco todos los míos como leídos
-                  }
-                }
-              });
-            }
-          }
-        },
-        onError: (error) {
-          setState(() {
-            _conectado = false;
-            _errorConexion = "Error de conexión en tiempo real";
-          });
-        },
-        onDone: () {
-          setState(() {
-            _conectado = false;
-            _errorConexion = "Desconectado del servidor";
-          });
-        },
-      );
+      if (hayNuevos) {
+        _scrollToBottom();
+        setState(() {
+          _conectado = true;
+          _errorConexion = "";
+        });
+      } else {
+        setState(() {
+          _conectado = true;
+          _errorConexion = "";
+        });
+      }
     } catch (e) {
       setState(() {
         _conectado = false;
-        _errorConexion = "No se pudo conectar al servidor WebSocket";
+        _errorConexion = "Error de conexión (polling)";
       });
     }
   }
 
-  // 🔥 Función para enviar el aviso de "leído" al servidor
-  void _marcarComoLeido() {
-    if (_conectado && channel != null) {
-      channel.sink.add(jsonEncode({
-        "accion": "marcar_leido",
-        "emisor_id": widget.otroId, // El que envió (el operador)
-        "receptor_id": widget.miId // El que lee (yo)
-      }));
+  Future<void> _reproducirNotificacion() async {
+    try {
+      await _audioPlayer.stop();
+      await _audioPlayer.play(AssetSource('sonido/notificacion.mp3'));
+    } catch (e) {
+      debugPrint('❌ Error al reproducir notificación: $e');
     }
   }
 
-  void enviarMensaje() {
-    if (_controller.text.trim().isEmpty) return;
-    if (!_conectado) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No hay conexión con el servidor')),
-      );
-      return;
-    }
-
+  Future<void> enviarMensaje() async {
     final texto = _controller.text.trim();
+    if (texto.isEmpty) return;
 
-    channel.sink.add(jsonEncode({
-      "accion": "enviar_mensaje",
-      "emisor_id": widget.miId,
-      "receptor_id": widget.otroId,
-      "mensaje": texto
-    }));
-
-    setState(() {
-      mensajes.add({
-        'emisor_id': widget.miId,
+    try {
+      final url = Uri.parse(Conexion.enviarMensajeChat);
+      final response = await http.post(url, body: {
+        'emisor_id': widget.miId.toString(),
+        'receptor_id': widget.otroId.toString(),
         'mensaje': texto,
-        'leido': 0 // 🔥 Lo agrego como no leído (tilde gris)
-      });
-    });
+      }).timeout(const Duration(seconds: 5));
 
-    _controller.clear();
-    _scrollToBottom();
+      final data = jsonDecode(response.body);
+      if (data['ok'] == true) {
+        final idNuevo = int.tryParse(data['id_mensaje'].toString()) ?? 0;
+        if (idNuevo > 0) _idsMostrados.add(idNuevo);
+
+        setState(() {
+          mensajes.add({
+            'id': idNuevo,
+            'emisor_id': widget.miId,
+            'mensaje': texto,
+            'leido': 0,
+          });
+        });
+        _controller.clear();
+        _scrollToBottom();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content:
+                  Text('Error al enviar: ${data['error'] ?? 'desconocido'}')),
+        );
+      }
+    } catch (e) {
+      debugPrint("❌ Error enviando mensaje: $e");
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo enviar el mensaje')),
+      );
+    }
   }
 
   void _scrollToBottom() {
@@ -285,11 +275,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                 child: Text(msg['mensaje'],
                                     style: const TextStyle(fontSize: 16)),
                               ),
-                              // 🔥 Si el mensaje es mío, dibujo el doble tilde
                               if (esMio) ...[
                                 const SizedBox(width: 5),
                                 Icon(
-                                  Icons.done_all, // Doble tilde
+                                  Icons.done_all,
                                   size: 16,
                                   color: estaLeido ? Colors.blue : Colors.grey,
                                 ),

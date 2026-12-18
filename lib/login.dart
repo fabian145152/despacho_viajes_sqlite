@@ -7,8 +7,8 @@ import 'dart:async';
 import 'rast_gps.dart';
 import 'services/ubicacion_services.dart';
 import 'services/heartbeat_service.dart';
-import 'conexion.dart'; // 🔥 IMPORTAMOS LA CONEXIÓN GLOBAL
-import 'services/chat_service.dart'; // 🔥 IMPORTAMOS EL SERVICIO DE CHAT
+import 'conexion.dart';
+import 'services/chat_service.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -32,7 +32,6 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _actualizarEstadoLogin(String movil, int logeado) async {
     try {
-      // 🔥 Usamos la URL desde conexion.dart
       final url = Uri.parse(Conexion.actualizarLogin);
       final body = jsonEncode({
         'movil': movil,
@@ -76,7 +75,6 @@ class _LoginPageState extends State<LoginPage> {
     });
 
     try {
-      // 🔥 Usamos la URL desde conexion.dart
       final url = Uri.parse(Conexion.login);
 
       _log('🔄 Conectando a: $url');
@@ -120,12 +118,13 @@ class _LoginPageState extends State<LoginPage> {
             _log('💓 Latido iniciado para móvil $movil');
 
             // 🔥 ARRANCAR EL ESCUCHADOR DE CHAT EN SEGUNDO PLANO
-            ChatService().iniciar(int.parse(movil));
+            // (miId = móvil del chofer, otroId = 1 que es la central)
+            ChatService().iniciar(int.parse(movil), 1);
 
             if (!mounted) return;
 
-            // 🔥 Iniciar servicio de ubicación
-            _ubicacionService.iniciar(movil, nombreCompleto);
+            // 🔥 Iniciar servicio de ubicación (ahora recibe solo el móvil)
+            _ubicacionService.iniciar(movil);
             _log('🚀 Servicio de ubicación iniciado');
 
             Navigator.pushReplacement(
@@ -181,7 +180,6 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   void dispose() {
-    // 🔥 NO detener el servicio acá
     _userController.dispose();
     _passwordController.dispose();
     super.dispose();

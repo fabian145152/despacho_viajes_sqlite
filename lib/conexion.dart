@@ -1,9 +1,9 @@
 class Conexion {
-  // ⚙️ CONFIGURACIÓN ACTUAL
+  // ⚙️ CONFIGURACIÓN ACTUAL (API HTTP)
   static String ip = "181.47.100.96";
   static String puerto = "8081";
 
-  // 🌐 GENERADOR DE URL BASE
+  // 🌐 GENERADOR DE URL BASE (HTTP)
   static String get baseUrl {
     if (puerto.isEmpty) {
       return "http://$ip/despacho_server/php/01_mapeo";
@@ -12,7 +12,7 @@ class Conexion {
     }
   }
 
-  // 🔗 RUTAS ESPECÍFICAS
+  // 🔗 RUTAS ESPECÍFICAS (HTTP - Viajes / Login)
   static String get login => "$baseUrl/login.php";
   static String get actualizarLogin => "$baseUrl/actualizar_login.php";
   static String get actualizarActivo => "$baseUrl/actualizar_activo.php";
@@ -25,15 +25,13 @@ class Conexion {
   static String get finalizarViaje => "$baseUrl/finalizar_viaje.php";
 
   // ==========================================
-  // 🔌 CONFIGURACIÓN WEBSOCKET (CHAT)
+  // 💬 RUTAS PARA EL CHAT (POLLING HTTP)
   // ==========================================
-  static const String puertoWs = "8080";
-  static String get urlWebSocket => "ws://$ip:$puertoWs";
+  static String get chatBaseUrl =>
+      "http://$ip:$puerto/despacho_server/php/00_administracion/chat";
 
-  // ==========================================
-  // 🔥 RUTA PARA EL HISTORIAL DEL CHAT
-  // ==========================================
-  // Apunta a la carpeta real donde guardaste historial.php
-  static String get historialChat =>
-      "http://$ip/despacho_server/php/00_administracion/chat/historial.php";
+  static String get historialChat => "$chatBaseUrl/historial.php";
+  static String get enviarMensajeChat => "$chatBaseUrl/enviar_mensaje.php";
+  static String get obtenerMensajesNuevos =>
+      "$chatBaseUrl/obtener_mensajes_nuevos.php";
 }
